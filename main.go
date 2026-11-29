@@ -16,7 +16,7 @@ import (
 )
 
 // version is this build's release; bump it with each GitHub release tag.
-var version = "1.2.0"
+var version = "1.2.1"
 
 func msgBox(text string) {
 	windows.MessageBox(0, u16(text), u16("LiteRay"), 0x40) // MB_ICONINFORMATION
