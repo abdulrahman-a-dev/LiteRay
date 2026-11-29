@@ -2,12 +2,12 @@ package core
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"time"
 
@@ -42,34 +42,29 @@ func URLTest(cfg store.Config, servers []link.Server, active *Instance, onResult
 	}
 	defer inst.Close()
 
+	// Ping = TCP connect time to the server's own host:port (not a request
+	// through it to a third-party site). ponytail: TCP only, so UDP-only
+	// protocols (hysteria/tuic) report TCP reachability of the same port.
+	direct, ok := inst.Box.Outbound().Outbound("ping")
+	if !ok {
+		return errors.New("ping outbound not created")
+	}
 	sem := make(chan struct{}, 5)
 	var wg sync.WaitGroup
 	for i := range servers {
-		ob, ok := inst.Box.Outbound().Outbound("t" + strconv.Itoa(i))
-		if !ok {
-			onResult(i, Result{Err: "not created"})
-			continue
-		}
 		wg.Add(1)
 		sem <- struct{}{}
 		go func(i int) {
 			defer func() { <-sem; wg.Done() }()
-			tr := &http.Transport{
-				DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-					return ob.DialContext(ctx, network, M.ParseSocksaddr(addr))
-				},
-				DisableKeepAlives: true,
-			}
-			defer tr.CloseIdleConnections()
-			c := &http.Client{Transport: tr, Timeout: 8 * time.Second}
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
 			start := time.Now()
-			resp, err := c.Get(testURL)
+			conn, err := direct.DialContext(ctx, "tcp", M.ParseSocksaddrHostPort(servers[i].Host, uint16(servers[i].Port)))
 			if err != nil {
 				onResult(i, Result{Err: "timeout"})
 				return
 			}
-			io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
+			conn.Close()
 			ms := int(time.Since(start).Milliseconds())
 			if ms < 1 {
 				ms = 1

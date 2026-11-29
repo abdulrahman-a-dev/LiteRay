@@ -199,6 +199,12 @@ func BuildTest(cfg store.Config, servers []link.Server, bindInterface string) (m
 	if bindInterface != "" {
 		direct["bind_interface"] = bindInterface
 	}
+	// Plain outbound used by URLTest to TCP-ping the servers themselves.
+	pingOb := map[string]any{"type": "direct", "tag": "ping"}
+	if bindInterface != "" {
+		pingOb["bind_interface"] = bindInterface
+	}
+	obs = append(obs, pingOb)
 	route := map[string]any{"default_domain_resolver": "direct-dns"}
 	if bindInterface == "" {
 		route["auto_detect_interface"] = true
