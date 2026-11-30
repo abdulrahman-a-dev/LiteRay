@@ -104,8 +104,12 @@ func (e *cmdError) Error() string { return strings.TrimSpace(e.out) }
 // SingleInstance returns false if another LiteRay is already running.
 func SingleInstance() bool {
 	name, _ := windows.UTF16PtrFromString(`Local\LiteRay.SingleInstance`)
-	_, err := windows.CreateMutex(nil, true, name)
-	return err != windows.ERROR_ALREADY_EXISTS
+	h, err := windows.CreateMutex(nil, true, name)
+	if err == windows.ERROR_ALREADY_EXISTS {
+		windows.CloseHandle(h) // don't keep the other instance's mutex alive while we retry
+		return false
+	}
+	return true
 }
 
 // WaitQuitSignal blocks until the named event Local\LiteRay.Quit is set.
@@ -116,21 +120,54 @@ func SingleInstance() bool {
 //
 // Returns false (and never fires) if the event can't be set up.
 func WaitQuitSignal() bool {
-	sd, err := windows.SecurityDescriptorFromString("D:(A;;GA;;;WD)S:(ML;;NW;;;ME)")
+	h := openSignal(`Local\LiteRay.Quit`)
+	if h == 0 {
+		return false
+	}
+	ev, err := windows.WaitForSingleObject(h, windows.INFINITE)
+	return err == nil && ev == windows.WAIT_OBJECT_0
+}
+
+// OnShowSignal calls show each time another launch of LiteRay asks the
+// running one to show itself (see SendShowSignal). It blocks forever.
+func OnShowSignal(show func()) {
+	h := openSignal(`Local\LiteRay.Show`)
+	for h != 0 {
+		if ev, err := windows.WaitForSingleObject(h, windows.INFINITE); err != nil || ev != windows.WAIT_OBJECT_0 {
+			return
+		}
+		show()
+	}
+}
+
+// SendShowSignal asks the running LiteRay to open its window.
+func SendShowSignal() bool {
+	name, _ := windows.UTF16PtrFromString(`Local\LiteRay.Show`)
+	h, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, name)
 	if err != nil {
 		return false
 	}
+	defer windows.CloseHandle(h)
+	return windows.SetEvent(h) == nil
+}
+
+// openSignal creates the auto-reset event name that any local process may set,
+// or returns 0 if it can't.
+func openSignal(name string) windows.Handle {
+	sd, err := windows.SecurityDescriptorFromString("D:(A;;GA;;;WD)S:(ML;;NW;;;ME)")
+	if err != nil {
+		return 0
+	}
 	sa := &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
-	name, _ := windows.UTF16PtrFromString(`Local\LiteRay.Quit`)
-	// Auto-reset event. Another process may still hold a handle from an
-	// earlier run (with a stale signal), so accept ALREADY_EXISTS and clear it.
-	h, err := windows.CreateEvent(sa, 0, 0, name)
+	n, _ := windows.UTF16PtrFromString(name)
+	// Another process may still hold a handle from an earlier run (with a
+	// stale signal), so accept ALREADY_EXISTS and clear it.
+	h, err := windows.CreateEvent(sa, 0, 0, n)
 	if h == 0 || (err != nil && err != windows.ERROR_ALREADY_EXISTS) {
-		return false
+		return 0
 	}
 	windows.ResetEvent(h)
-	ev, err := windows.WaitForSingleObject(h, windows.INFINITE)
-	return err == nil && ev == windows.WAIT_OBJECT_0
+	return h
 }
 
 // Terminate ends the process immediately without running DLL detach code.

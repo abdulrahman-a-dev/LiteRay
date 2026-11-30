@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -38,9 +39,11 @@ type App struct {
 	speed    map[string]string
 	testing  bool
 	subsBusy bool
-	newTag   string // newer GitHub release, "" if none found
-	newPage  string // its release page
+	newRel   update.Release // newer GitHub release, zero if none found
 	checking bool
+	updState string // "", "downloading" or "ready" (new exe in place, restart to run it)
+	updDone  int64  // bytes downloaded so far
+	updTotal int64  // download size, -1 if unknown
 
 	up, down, lastUp, lastDown uint64
 	// sessUp/sessDown are proxy-only bytes this connection; proxyUp/proxyDown
@@ -938,11 +941,12 @@ func (a *App) checkUpdate(manual bool) {
 	a.checking = true
 	a.mu.Unlock()
 	a.changed()
-	tag, page, err := update.Check(version)
+	rel, err := update.Check(version)
+	tag := rel.Tag
 	a.mu.Lock()
 	a.checking = false
-	if err == nil {
-		a.newTag, a.newPage = tag, page
+	if err == nil && a.updState == "" {
+		a.newRel = rel
 	}
 	a.mu.Unlock()
 	a.changed()
@@ -959,11 +963,67 @@ func (a *App) checkUpdate(manual bool) {
 	}
 }
 
-// updateInfo is the newer release found (if any) and whether a check is running.
-func (a *App) updateInfo() (tag, page string, checking bool) {
+// updateInfo is the newer release found (if any), whether a check is running,
+// the download state ("", "downloading", "ready") and its progress.
+func (a *App) updateInfo() (rel update.Release, checking bool, state string, done, total int64) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.newTag, a.newPage, a.checking
+	return a.newRel, a.checking, a.updState, a.updDone, a.updTotal
+}
+
+// downloadUpdate fetches the new exe and swaps it in next to the running one.
+func (a *App) downloadUpdate() {
+	a.mu.Lock()
+	rel := a.newRel
+	if a.updState != "" || rel.URL == "" {
+		a.mu.Unlock()
+		return
+	}
+	a.updState, a.updDone, a.updTotal = "downloading", 0, -1
+	a.mu.Unlock()
+	a.changed()
+	exe, err := os.Executable()
+	if err == nil {
+		var shown int64
+		err = update.Download(rel, exe, func(done, total int64) {
+			a.mu.Lock()
+			a.updDone, a.updTotal = done, total
+			a.mu.Unlock()
+			if done-shown >= 256<<10 || done == total { // redraw every 256 KB, not every chunk
+				shown = done
+				a.changed()
+			}
+		})
+	}
+	if err == nil {
+		err = update.Apply(exe)
+	}
+	a.mu.Lock()
+	a.updState = "ready"
+	if err != nil {
+		a.updState = ""
+	}
+	a.mu.Unlock()
+	a.changed()
+	if err != nil {
+		a.appendLog("update: " + err.Error())
+		a.toast("Update failed: " + err.Error())
+		return
+	}
+	a.toast("LiteRay " + rel.Tag + " is ready. Restart to use it.")
+}
+
+// restartUpdate starts the new exe and quits this one.
+func (a *App) restartUpdate() {
+	exe, err := os.Executable()
+	if err == nil {
+		err = exec.Command(exe, "--updated").Start() // child inherits elevation, no UAC prompt
+	}
+	if err != nil {
+		a.toast("Restart failed: " + err.Error())
+		return
+	}
+	a.exit()
 }
 
 // setDNS validates and saves DNS servers.

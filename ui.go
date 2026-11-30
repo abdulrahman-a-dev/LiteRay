@@ -1029,11 +1029,18 @@ func (u *UI) settingsPage(gtx C) D {
 	if u.dnsSaveCl.Clicked(gtx) {
 		a.setDNS(u.remoteEd.Text(), u.directEd.Text())
 	}
-	newTag, newPage, checking := a.updateInfo()
+	rel, checking, updState, updDone, updTotal := a.updateInfo()
+	newTag := rel.Tag
 	if u.updCl.Clicked(gtx) {
-		if newPage != "" {
-			openURL(newPage)
-		} else if !checking {
+		switch {
+		case updState == "ready":
+			go a.restartUpdate()
+		case updState == "downloading":
+		case rel.URL != "":
+			go a.downloadUpdate()
+		case rel.Page != "": // release without an exe asset
+			openURL(rel.Page)
+		case !checking:
 			go a.checkUpdate(true)
 		}
 	}
@@ -1156,9 +1163,16 @@ func (u *UI) settingsPage(gtx C) D {
 		),
 		section("About"),
 		group(
-			row("LiteRay "+version, updateSub(newTag, checking), func(gtx C) D {
+			row("LiteRay "+version, updateSub(newTag, checking, updState, updDone, updTotal), func(gtx C) D {
 				label := "Check for updates"
-				if newTag != "" {
+				switch {
+				case updState == "ready":
+					label = "Restart to update"
+				case updState == "downloading" && updTotal > 0:
+					label = fmt.Sprintf("Downloading %d%%", updDone*100/updTotal)
+				case updState == "downloading":
+					label = "Downloading…"
+				case newTag != "":
 					label = "Download " + newTag
 				}
 				return m.button(gtx, &u.updCl, btnTonal, nil, label)
@@ -1264,8 +1278,15 @@ func (u *UI) logPage(gtx C) D {
 	)
 }
 
-func updateSub(newTag string, checking bool) string {
+func updateSub(newTag string, checking bool, state string, done, total int64) string {
+	const mb = 1 << 20
 	switch {
+	case state == "ready":
+		return newTag + " is installed. Restart LiteRay to run it"
+	case state == "downloading" && total > 0:
+		return fmt.Sprintf("Downloading %s… %.1f of %.1f MB, %.1f MB left", newTag, float64(done)/mb, float64(total)/mb, float64(total-done)/mb)
+	case state == "downloading":
+		return fmt.Sprintf("Downloading %s… %.1f MB", newTag, float64(done)/mb)
 	case checking:
 		return "Checking GitHub…"
 	case newTag != "":
