@@ -2,9 +2,18 @@
 
 # LiteRay
 
-**A lightweight Windows VPN client for sing-box share links, with per-app split tunneling and a Material You interface.**
+**A lightweight VPN client for sing-box share links on Windows and Android, with per-app split tunneling and a Material You interface.**
 
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows)](#requirements)
+[**Download for Windows**](https://github.com/Tu2525/LiteRay/releases/latest/download/literay.exe) · [**Download for Android**](https://github.com/Tu2525/LiteRay/releases/latest/download/literay-android.apk) · [All releases](https://github.com/Tu2525/LiteRay/releases)
+
+[![CI](https://img.shields.io/github/actions/workflow/status/Tu2525/LiteRay/ci.yml?branch=main&logo=githubactions&logoColor=white&label=CI)](https://github.com/Tu2525/LiteRay/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Tu2525/LiteRay?logo=github&label=release)](https://github.com/Tu2525/LiteRay/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Tu2525/LiteRay/total?logo=github&label=downloads)](https://github.com/Tu2525/LiteRay/releases)
+[![Stars](https://img.shields.io/github/stars/Tu2525/LiteRay?style=flat&logo=github&label=stars)](https://github.com/Tu2525/LiteRay/stargazers)
+[![Forks](https://img.shields.io/github/forks/Tu2525/LiteRay?style=flat&logo=github&label=forks)](https://github.com/Tu2525/LiteRay/forks)
+[![Last commit](https://img.shields.io/github/last-commit/Tu2525/LiteRay?logo=git&logoColor=white)](https://github.com/Tu2525/LiteRay/commits)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows)](#windows)
+[![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](#android)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](go.mod)
 [![sing-box](https://img.shields.io/badge/sing--box-v1.14.4-5C6BC0)](https://github.com/SagerNet/sing-box)
 [![UI](https://img.shields.io/badge/UI-Gio%20%C2%B7%20Material%203-6750A4)](https://gioui.org)
@@ -43,14 +52,27 @@ LiteRay turns a pasted `vless://`, `vmess://`, `trojan://`, `ss://`, `hysteria2:
 
 ## Getting started
 
-### Requirements
-
-- Windows 10 or 11, x64
-- Administrator rights (creating a TUN adapter requires them; LiteRay asks via UAC)
-
 ### Install
 
-Download `literay.exe` from the [latest release](../../releases/latest), put it in its own folder and run it.
+Both builds come from the [latest release](https://github.com/Tu2525/LiteRay/releases/latest).
+
+#### Windows
+
+| | |
+|---|---|
+| **Download** | [`literay.exe`](https://github.com/Tu2525/LiteRay/releases/latest/download/literay.exe) |
+| **Requires** | Windows 10 or 11, x64, and administrator rights (a TUN adapter needs them; LiteRay asks via UAC) |
+
+Put it in its own folder and run it.
+
+#### Android
+
+| | |
+|---|---|
+| **Download** | [`literay-android.apk`](https://github.com/Tu2525/LiteRay/releases/latest/download/literay-android.apk) |
+| **Requires** | Android 7.0+ (arm64 or x86_64) |
+
+Open the APK and allow installs from your browser or file manager, then accept the VPN permission on first connect. The Android app is a work in progress: servers (add by link, edit with the same form as Windows), per-app split tunneling, bypass websites, a log, and usage: a per-server 14-day chart and 30-day totals, plus a per-app tally for apps routed through the VPN (Android has no per-app byte counts from the VPN itself, so these come from the system's per-app totals).
 
 ### Use
 
@@ -65,6 +87,10 @@ Closing the window keeps LiteRay running in the tray; right-click the tray icon 
 ```
 
 ## Building from source
+
+CI builds both apps on every push ([`ci.yml`](.github/workflows/ci.yml)); pushing a `v*` tag publishes a release with `literay.exe` and `literay-android.apk` ([`release.yml`](.github/workflows/release.yml)).
+
+### Windows
 
 ```powershell
 git clone https://github.com/abdulrahman-a-dev/LiteRay.git
@@ -82,6 +108,15 @@ Requires **Go 1.27.4+**. The script generates the icon and manifest resources, r
 | Live latency test against a real server | `$env:LITERAY_LIVE='vless://...'; go test -run Live -tags "with_gvisor,with_quic,with_utls,badlinkname,tfogo_checklinkname0" -ldflags=-checklinkname=0 ./internal/core/` |
 | Debug log | run with `--log-file` to also write `literay.log` |
 
+### Android
+
+Needs Go, JDK 17 (not 24), the Android SDK 36/37 and NDK 29.0.13599879. Build the native library once, then Gradle:
+
+```bash
+android/tools/build-aar.sh
+cd android && ./gradlew :app:assembleDebug
+```
+
 ## Architecture
 
 ```
@@ -96,6 +131,7 @@ winapi_windows.go   tray, clipboard, file picker, app icons, title-bar colors
 internal/link       share-link parsers and encoders (table-driven tests per protocol)
 internal/core       builds the sing-box config and runs it in-process; latency test,
                     subscriptions, speed counters
+mobile/              gomobile facade for Android (parse, build config, edit links)
 internal/store      config.json
 internal/usage      per-server traffic book (usage.json)
 internal/winutil    process list, autostart, single instance, memory trim, quit signal

@@ -71,8 +71,15 @@ func dnsServer(spec, tag string) (map[string]any, error) {
 
 // Build creates the full TUN config for one server.
 func Build(cfg store.Config, srv link.Server, dataDir string) (map[string]any, error) {
+	return BuildWithProxy(cfg, srv.Outbound, dataDir)
+}
+
+// BuildWithProxy is Build for callers that hold a raw sing-box outbound
+// object instead of a parsed link (e.g. the mobile facade). outbound is not
+// modified.
+func BuildWithProxy(cfg store.Config, outbound map[string]any, dataDir string) (map[string]any, error) {
 	proxy := map[string]any{}
-	for k, v := range srv.Outbound {
+	for k, v := range outbound {
 		proxy[k] = v
 	}
 	proxy["tag"] = "proxy"
